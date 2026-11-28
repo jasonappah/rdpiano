@@ -74,6 +74,8 @@
         <FILE id="zTAEyd" name="resample.c" compile="1" resource="0" file="Source/resample/resample.c"/>
         <FILE id="iRReK5" name="resample_defs.h" compile="0" resource="0" file="Source/resample/resample_defs.h"/>
         <FILE id="vL5CnJ" name="resamplesubs.c" compile="1" resource="0" file="Source/resample/resamplesubs.c"/>
+        <FILE id="sR7mQx" name="StreamingResampler.h" compile="0" resource="0"
+              file="Source/resample/StreamingResampler.h"/>
       </GROUP>
       <FILE id="AJqnYv" name="PluginProcessor.cpp" compile="1" resource="0"
             file="Source/PluginProcessor.cpp"/>
