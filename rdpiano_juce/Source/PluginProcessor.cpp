@@ -74,6 +74,9 @@ const int sampleRates[] = {
     // MK80
     20000, 20000, 20000, 32000, 20000, 20000, 32000, 20000};
 
+const double minSourceSampleRate = 20000;
+const double maxSourceSampleRate = 32000;
+
 const int chorusRateToMsPeriod[] = {
     2700, // 1
     1380, // 2
@@ -257,8 +260,8 @@ void RdPiano_juceAudioProcessor::setCurrentProgram(int index) {
   currentPatch = index;
   mcu->commands_queue.push(0x31);
   mcu->commands_queue.push(0x30);
-  mcuLock.exit();
   sourceSampleRate = sampleRates[currentPatch];
+  mcuLock.exit();
 
   sendChangeMessage();
 }
@@ -334,12 +337,7 @@ void RdPiano_juceAudioProcessor::mcuReset() {
 //==============================================================================
 void RdPiano_juceAudioProcessor::prepareToPlay(double sampleRate,
                                                int samplesPerBlock) {
-  double ratio = sampleRate / 32000;
-  emu_sample_buffer_size = ceil(samplesPerBlock * ratio);
-  emu_sample_bufferL = new float[emu_sample_buffer_size];
-  emu_sample_bufferR = new float[emu_sample_buffer_size];
-  emu_resampled_sample_bufferL = new float[samplesPerBlock];
-  emu_resampled_sample_bufferR = new float[samplesPerBlock];
+  resampler.prepare(sampleRate, minSourceSampleRate, maxSourceSampleRate);
 
   mcuReset();
 
@@ -354,24 +352,7 @@ void RdPiano_juceAudioProcessor::prepareToPlay(double sampleRate,
   midEQ.prepare(spec);
 }
 
-void RdPiano_juceAudioProcessor::releaseResources() {
-  if (emu_sample_bufferL) {
-    delete[] emu_sample_bufferL;
-    emu_sample_bufferL = 0;
-  }
-  if (emu_sample_bufferR) {
-    delete[] emu_sample_bufferR;
-    emu_sample_bufferR = 0;
-  }
-  if (emu_resampled_sample_bufferL) {
-    delete[] emu_resampled_sample_bufferL;
-    emu_resampled_sample_bufferL = 0;
-  }
-  if (emu_resampled_sample_bufferR) {
-    delete[] emu_resampled_sample_bufferR;
-    emu_resampled_sample_bufferR = 0;
-  }
-}
+void RdPiano_juceAudioProcessor::releaseResources() { resampler.close(); }
 
 bool RdPiano_juceAudioProcessor::isBusesLayoutSupported(
     const BusesLayout &layouts) const {
@@ -384,55 +365,12 @@ bool RdPiano_juceAudioProcessor::isBusesLayoutSupported(
 void RdPiano_juceAudioProcessor::processBlock(juce::AudioBuffer<float> &buffer,
                                               juce::MidiBuffer &midiMessages) {
   juce::ScopedNoDenormals noDenormals;
-  auto totalNumInputChannels = getTotalNumInputChannels();
-  auto totalNumOutputChannels = getTotalNumOutputChannels();
 
-  bool hasMidi = false;
+  // This is a synth: whatever the host left in the buffer must never reach the
+  // output, even if we bail out early.
+  buffer.clear();
 
-  for (auto i = totalNumInputChannels; i < totalNumOutputChannels; ++i)
-    buffer.clear(i, 0, buffer.getNumSamples());
-
-  // int sourceSampleRate = mcu->current_sample_rate ? 32000 : 20000;
   double destSampleRate = getSampleRate();
-
-  double renderBufferFramesFloat =
-      (double)buffer.getNumSamples() / destSampleRate * sourceSampleRate;
-  unsigned int renderBufferFrames = ceil(renderBufferFramesFloat);
-  double currentError = renderBufferFrames - renderBufferFramesFloat;
-
-  int limit = buffer.getNumSamples() / 4;
-  if (samplesError > limit && renderBufferFrames > limit) {
-    renderBufferFrames -= limit;
-    currentError -= limit;
-  } else if (-samplesError > limit) {
-    renderBufferFrames += limit;
-    currentError += limit;
-  }
-
-  if (renderBufferFrames < 2) {
-    printf("Not enough samples to render\n");
-    fflush(stdout);
-    return;
-  }
-  if (renderBufferFrames > 20000 ||
-      renderBufferFrames > emu_sample_buffer_size) {
-    printf("Too many samples to render\n");
-    fflush(stdout);
-    return;
-  }
-
-  for (size_t i = 0; i < emu_sample_buffer_size; i++) {
-    emu_sample_bufferL[i] = 0;
-    emu_sample_bufferR[i] = 0;
-  }
-  for (size_t i = 0; i < buffer.getNumSamples(); i++) {
-    emu_resampled_sample_bufferL[i] = 0;
-    emu_resampled_sample_bufferR[i] = 0;
-  }
-
-  std::vector<int> processedEvents;
-
-  bool mode32khz = sourceSampleRate == 32000;
 
   spaceD->rate =
       spaceDRateFromMs(1000.0f / chorusRateToMsPeriod[*chorusRate] / 4.0f);
@@ -442,83 +380,69 @@ void RdPiano_juceAudioProcessor::processBlock(juce::AudioBuffer<float> &buffer,
   phaser->depth = phaserDepthTable[(int)floor(*efxPhaserDepth * 0x7f)];
 
   mcuLock.enter();
-  for (int i = 0; i < renderBufferFrames; i++) {
-    int evI = 0;
-    for (const auto metadata : midiMessages) {
-      auto message = metadata.getMessage();
-      if (metadata.samplePosition >= i &&
-          std::find(processedEvents.begin(), processedEvents.end(), evI) ==
-              processedEvents.end()) {
-        mcu->sendMidiCmd(message.getRawData()[0], message.getRawData()[1],
-                         message.getRawData()[2]);
-        processedEvents.push_back(evI);
 
-        hasMidi = true;
+  bool hasMidi = false;
+  for (const auto metadata : midiMessages) {
+    auto message = metadata.getMessage();
+    mcu->sendMidiCmd(message.getRawData()[0], message.getRawData()[1],
+                     message.getRawData()[2]);
+    hasMidi = true;
+  }
+
+  // The patch (and its sample rate) can't change while we hold the lock
+  bool mode32khz = sourceSampleRate == 32000;
+
+  auto renderEmulator = [&](float *left, float *right, int frames) {
+    for (int i = 0; i < frames; i++) {
+      int32_t sample = mcu->generate_next_sample(mode32khz);
+
+      spaceD->audioInL = sample << 5;
+      spaceD->audioInR = sample << 5;
+      if (*chorusEnabled) {
+        spaceD->process();
+      } else {
+        spaceD->audioOutL = spaceD->audioInL;
+        spaceD->audioOutR = spaceD->audioInR;
       }
-      evI++;
+      spaceD->audioOutL >>= 6;
+      spaceD->audioOutR >>= 6;
+
+      // if (*efxPhaserOnOff && *efxEnabled) {
+      if (*efxEnabled) {
+        phaser->audioInL = spaceD->audioOutL << 5;
+        phaser->audioInR = spaceD->audioOutR << 5;
+        phaser->process();
+        spaceD->audioOutL = phaser->audioOutL >> 6;
+        spaceD->audioOutR = phaser->audioOutR >> 6;
+      }
+
+      left[i] = spaceD->audioOutL / 65536.0f * *volume;
+      right[i] = spaceD->audioOutR / 65536.0f * *volume;
     }
-
-    int32_t sample = mcu->generate_next_sample(mode32khz);
-
-    spaceD->audioInL = sample << 5;
-    spaceD->audioInR = sample << 5;
-    if (*chorusEnabled) {
-      spaceD->process();
-    } else {
-      spaceD->audioOutL = spaceD->audioInL;
-      spaceD->audioOutR = spaceD->audioInR;
-    }
-    spaceD->audioOutL >>= 6;
-    spaceD->audioOutR >>= 6;
-
-    // if (*efxPhaserOnOff && *efxEnabled) {
-    if (*efxEnabled) {
-      phaser->audioInL = spaceD->audioOutL << 5;
-      phaser->audioInR = spaceD->audioOutR << 5;
-      phaser->process();
-      spaceD->audioOutL = phaser->audioOutL >> 6;
-      spaceD->audioOutR = phaser->audioOutR >> 6;
-    }
-
-    emu_sample_bufferL[i] = spaceD->audioOutL / 65536.0f * *volume;
-    emu_sample_bufferR[i] = spaceD->audioOutR / 65536.0f * *volume;
-  }
-  mcuLock.exit();
-
-  double ratio = destSampleRate / sourceSampleRate;
-  if (savedDestSampleRate != destSampleRate ||
-      savedSourceSampleRate != sourceSampleRate) {
-    savedDestSampleRate = destSampleRate;
-    savedSourceSampleRate = sourceSampleRate;
-    if (resampleL)
-      resample_close(resampleL);
-    if (resampleR)
-      resample_close(resampleR);
-    resampleL = resample_open(1, ratio, ratio);
-    resampleR = resample_open(1, ratio, ratio);
-  }
-
-  int inUsed = 0;
-  int out = 0;
-  out = resample_process(resampleL, ratio, emu_sample_bufferL,
-                         renderBufferFrames, false, &inUsed,
-                         emu_resampled_sample_bufferL, buffer.getNumSamples());
-  resample_process(resampleR, ratio, emu_sample_bufferR, renderBufferFrames,
-                   false, &inUsed, emu_resampled_sample_bufferR,
-                   buffer.getNumSamples());
-  samplesError += currentError;
-  if (inUsed == 0) {
-    samplesError = 0;
-    printf("click: %d\n", out);
-  }
+  };
 
   float *channelDataL = buffer.getWritePointer(0);
   float *channelDataR = buffer.getWritePointer(1);
 
+  bool rendered =
+      resampler.process(sourceSampleRate, channelDataL, channelDataR,
+                        buffer.getNumSamples(), renderEmulator);
+  mcuLock.exit();
+
+  if (hasMidi) {
+    midiMessageCount++;
+    // sendChangeMessage();
+  }
+
+  if (!rendered) {
+    buffer.clear();
+    return;
+  }
+
   const float scaling = 0.5f;
   for (int i = 0; i < buffer.getNumSamples(); i++) {
-    channelDataL[i] = emu_resampled_sample_bufferL[i] * scaling;
-    channelDataR[i] = emu_resampled_sample_bufferR[i] * scaling;
+    channelDataL[i] *= scaling;
+    channelDataR[i] *= scaling;
 
     tremoloPhase = (tremoloPhase + 1) & 0xffffffff;
     if (*tremoloEnabled) {
@@ -543,30 +467,6 @@ void RdPiano_juceAudioProcessor::processBlock(juce::AudioBuffer<float> &buffer,
   juce::dsp::AudioBlock<float> block(buffer);
   juce::dsp::ProcessContextReplacing<float> context(block);
   midEQ.process(context);
-
-  // flush midi
-  mcuLock.enter();
-  int evI = 0;
-  for (const auto metadata : midiMessages) {
-    auto message = metadata.getMessage();
-    if (std::find(processedEvents.begin(), processedEvents.end(), evI) ==
-        processedEvents.end()) {
-      mcu->sendMidiCmd(message.getRawData()[0], message.getRawData()[1],
-                       message.getRawData()[2]);
-      processedEvents.push_back(evI);
-
-      printf("leftover midi\n");
-
-      hasMidi = true;
-    }
-    evI++;
-  }
-  mcuLock.exit();
-
-  if (hasMidi) {
-    midiMessageCount++;
-    // sendChangeMessage();
-  }
 }
 
 //==============================================================================
@@ -647,9 +547,8 @@ void RdPiano_juceAudioProcessor::setStateInformation(const void *data,
 
   mcu->commands_queue.push(0x31);
   mcu->commands_queue.push(0x30);
-  mcuLock.exit();
-
   sourceSampleRate = sampleRates[currentPatch];
+  mcuLock.exit();
 }
 
 //==============================================================================

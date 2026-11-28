@@ -11,7 +11,7 @@
 #include "../../librdpiano/include/mcu.h"
 #include "lsp/spaced.h"
 #include "lsp/phaser.h"
-#include "resample/libresample.h"
+#include "resample/StreamingResampler.h"
 #include <JuceHeader.h>
 
 //==============================================================================
@@ -84,18 +84,8 @@ public:
 
   Mcu *mcu = 0;
 
-  void *resampleL = 0;
-  void *resampleR = 0;
-  int savedDestSampleRate = 0;
-  int sourceSampleRate = 0;
-  int savedSourceSampleRate = 0;
-  double samplesError = 0;
-
-  float *emu_sample_bufferL = 0;
-  float *emu_sample_bufferR = 0;
-  float *emu_resampled_sample_bufferL = 0;
-  float *emu_resampled_sample_bufferR = 0;
-  size_t emu_sample_buffer_size = 0;
+  StreamingResampler resampler;
+  int sourceSampleRate = 0; // guarded by mcuLock
 
   unsigned long tremoloPhase = 0;
 
