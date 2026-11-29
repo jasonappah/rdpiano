@@ -4,4 +4,5 @@ ROOT=$(cd "$(dirname "$0")/.."; pwd)
 "$ROOT/build/bin/JUCE/Projucer.app/Contents/MacOS/Projucer" --resave "$ROOT/rdpiano_juce.jucer"
 
 cd "$ROOT/Builds/MacOSX"
-xcodebuild -configuration Release || exit 1
+# The macOS 15+ SDKs need a newer deployment target than JUCE 8.0.1 defaults to
+xcodebuild -configuration Release MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-12.0}" || exit 1
