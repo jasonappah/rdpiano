@@ -1,126 +1,136 @@
 # Based on https://github.com/OwlPlug/owlplug-scanner/blob/master/.github/workflows/main.yml
 name: RdPiano
 
-on: 
+on:
   push:
-    branches: 
+    branches:
       - '**'
 
+permissions:
+  contents: read
+
 jobs:
-  build-win:
-    runs-on: windows-2022
-    steps:
-    - uses: actions/checkout@v3.3.0
-      with:
-        fetch-depth: 0
-        submodules: recursive
-    - name: "Download Projucer"
-      run: |
-           cd rdpiano_juce
-           git clone -b 8.0.1 --depth 1 https://github.com/juce-framework/JUCE JUCE
-           bash -ex ./build/download-projucer.sh
-      shell: bash
-      env:
-        OS: windows
-    - name: "Build RdPiano"
-      run: sh -ex ./rdpiano_juce/build/build-win.sh
-      shell: bash
-    - name: Upload Artifact
-      uses: actions/upload-artifact@v4
-      with:
-        name: RdPiano-win
-        path: |
-              ./rdpiano_juce/Builds/VisualStudio2022/x64/Release/VST3/rdpiano_juce.vst3
-              ./rdpiano_juce/Builds/VisualStudio2022/x64/Release/Standalone Plugin/rdpiano_juce.exe
-  build-osx:
-    runs-on: macos-13
-    steps:
-    - uses: actions/checkout@v3.3.0
-      with:
-        fetch-depth: 0
-        submodules: recursive
-    - name: "Download Projucer"
-      run: |
-           cd rdpiano_juce
-           git clone -b 8.0.1 --depth 1 https://github.com/juce-framework/JUCE JUCE
-           bash -ex ./build/download-projucer.sh
-      shell: bash
-      env:
-        OS: osx
-    - name: "Build macOS"
-      run: sh -ex ./rdpiano_juce/build/build-osx.sh
-      shell: bash
-    - name: "zip macOS"
-      run: |
-           cd ./rdpiano_juce/Builds/MacOSX/build/Release/
-           zip -r rdpiano_juce.vst3.macOS.zip rdpiano_juce.vst3
-           zip -r rdpiano_juce.component.macOS.zip rdpiano_juce.component
-           zip -r rdpiano_juce.app.macOS.zip rdpiano_juce.app
-           cd -
-      shell: bash
-    - name: Upload Artifact
-      uses: actions/upload-artifact@v4
-      with:
-        name: RdPiano-osx
-        path: |
-              ./rdpiano_juce/Builds/MacOSX/build/Release/rdpiano_juce.vst3.macOS.zip
-              ./rdpiano_juce/Builds/MacOSX/build/Release/rdpiano_juce.component.macOS.zip
-              ./rdpiano_juce/Builds/MacOSX/build/Release/rdpiano_juce.app.macOS.zip
-  build-linux:
+  test:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v3.3.0
-        with:
-          fetch-depth: 0
-          submodules: recursive
+      - uses: actions/checkout@v7
+      - name: "Resampler test"
+        run: ./rdpiano_juce/test/run.sh
+
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows, macos, linux]
+        # legacy: plugin ID and loudness of releases from before May 2025,
+        # see patches/legacy-compat/README.md
+        variant: [standard, legacy]
+        include:
+          - { os: windows, runner: windows-2022, juce: windows }
+          - { os: macos, runner: macos-15, juce: osx }
+          - { os: linux, runner: ubuntu-24.04, juce: linux }
+    name: build (${{ matrix.os }}, ${{ matrix.variant }})
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # The sources are CRLF and the patch expects them as they are committed
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v7
       - name: "Install Dependencies"
-        run: sudo apt update && sudo apt install -y libasound2-dev libjack-jackd2-dev libfontconfig1-dev libfreetype-dev libxcursor-dev libxinerama-dev libxrandr-dev
+        if: matrix.os == 'linux'
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libjack-jackd2-dev libfontconfig1-dev libfreetype-dev libxcursor-dev libxinerama-dev libxrandr-dev
+      - name: "Apply legacy patch"
+        if: matrix.variant == 'legacy'
+        run: git apply patches/legacy-compat/legacy-compat.patch
       - name: "Download Projucer"
         run: |
           cd rdpiano_juce
           git clone -b 8.0.1 --depth 1 https://github.com/juce-framework/JUCE JUCE
           bash -ex ./build/download-projucer.sh
-        shell: bash
         env:
-          OS: linux
-      - name: "Build RdPiano"
-        run: sh -ex ./rdpiano_juce/build/build-linux.sh
-        shell: bash
-      - name: "Zip Artifacts"
+          OS: ${{ matrix.juce }}
+      - name: "Build"
         run: |
-          cd ./rdpiano_juce/Builds/LinuxMakefile/build/
-          zip -r rdpiano_juce.vst3.Linux.zip rdpiano_juce.vst3
-          zip -r rdpiano_juce.lv2.Linux.zip rdpiano_juce.lv2
-          cd -
-        shell: bash
-      - name: "Upload Artifacts"
-        uses: actions/upload-artifact@v4
+          case "${{ matrix.os }}" in
+            windows) sh -ex ./rdpiano_juce/build/build-win.sh ;;
+            macos) sh -ex ./rdpiano_juce/build/build-osx.sh ;;
+            linux) sh -ex ./rdpiano_juce/build/build-linux.sh ;;
+          esac
+      - name: "Package"
+        run: |
+          out="$PWD/dist"; mkdir -p "$out"
+          pack() { # folder, file, format
+            cd "$1"; test -e "$2"
+            name="RdPiano-${{ matrix.variant }}-${{ matrix.os }}-$3.zip"
+            if [ "${{ matrix.os }}" = windows ]; then
+              7z a -tzip "$out/$name" "$2"
+            else
+              zip -qry "$out/$name" "$2"
+            fi
+            cd - > /dev/null
+          }
+          cd rdpiano_juce/Builds
+          case "${{ matrix.os }}" in
+            windows)
+              pack VisualStudio2022/x64/Release/VST3 rdpiano_juce.vst3 VST3
+              pack "VisualStudio2022/x64/Release/Standalone Plugin" rdpiano_juce.exe Standalone ;;
+            macos)
+              pack MacOSX/build/Release rdpiano_juce.vst3 VST3
+              pack MacOSX/build/Release rdpiano_juce.component AU
+              pack MacOSX/build/Release rdpiano_juce.app Standalone ;;
+            linux)
+              pack LinuxMakefile/build rdpiano_juce.vst3 VST3
+              pack LinuxMakefile/build rdpiano_juce.lv2 LV2
+              pack LinuxMakefile/build rdpiano_juce Standalone ;;
+          esac
+          ls -l "$out"
+      - uses: actions/upload-artifact@v7
         with:
-          name: RdPiano-linux
-          path: |
-            ./rdpiano_juce/Builds/LinuxMakefile/build/rdpiano_juce.vst3.Linux.zip
-            ./rdpiano_juce/Builds/LinuxMakefile/build/rdpiano_juce.lv2.Linux.zip
-            ./rdpiano_juce/Builds/LinuxMakefile/build/rdpiano_juce
+          name: RdPiano-${{ matrix.variant }}-${{ matrix.os }}
+          path: dist/*.zip
+          if-no-files-found: error
+      # Loads the packaged build and runs it at several sample rates and block sizes
+      - name: "Validate VST3"
+        timeout-minutes: 15
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir validate; cd validate
+          case "${{ matrix.os }}" in
+            windows) f=pluginval_Windows.zip; exe=./pluginval.exe ;;
+            macos) f=pluginval_macOS.zip; exe=./pluginval.app/Contents/MacOS/pluginval ;;
+            linux) f=pluginval_Linux.zip; exe=./pluginval ;;
+          esac
+          gh release download v1.0.4 -R Tracktion/pluginval -p "$f"
+          unzip -q "$f"
+          unzip -q "../dist/RdPiano-${{ matrix.variant }}-${{ matrix.os }}-VST3.zip"
+          "$exe" --strictness-level 5 --skip-gui-tests --sample-rates 44100,48000,96000,192000 --block-sizes 32,64,128,512,1024 --validate "$PWD/rdpiano_juce.vst3"
 
   release:
     name: "Release"
-    needs: [build-win, build-osx, build-linux]
+    needs: [test, build]
     if: github.ref == 'refs/heads/main'
-    runs-on: "ubuntu-latest"
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    concurrency: release
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
     steps:
-      - uses: actions/checkout@v3.3.0
-      - name: Retrieve artifacts
-        uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
-          path: ./rdpiano_juce/build
-          pattern: "*"
+          path: dist
           merge-multiple: true
-      - uses: "marvinpinto/action-automatic-releases@latest"
-        with:
-          repo_token: "${{ secrets.GITHUB_TOKEN }}"
-          prerelease: true
-          automatic_release_tag: latest
-          title: RdPiano Latest
-          files: |
-                 rdpiano_juce/build/**/*
-                 rdpiano_juce/build/**/*
+      - name: "Publish"
+        run: |
+          git tag -f latest
+          git push -f origin latest
+          if ! gh release view latest > /dev/null 2>&1; then
+            gh release create latest --title "RdPiano Latest" --notes-file .github/release-notes.md
+          fi
+          gh release edit latest --notes-file .github/release-notes.md
+          gh release upload latest dist/*.zip --clobber

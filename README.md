@@ -8,9 +8,7 @@ What's different here:
 - **Crash fixed**: uninitialised sound chip state could crash the plugin when it was created.
 - **Old projects**: the plugin ID changed upstream in May 2025, so projects from before that don't find newer builds. A [compatibility patch](patches/legacy-compat/README.md) builds this fork with the old ID and matching loudness.
 
-The fixes were tested on macOS (arm64, VST3) in a headless host. They haven't been tested on Windows or Linux.
-
-This fork has no downloads yet: [build it from source](#building). The links under "Plugin downloads" are upstream's builds, **without** these fixes.
+The fixes were tested in depth on macOS (arm64, VST3) in a headless host. Every VST3 build on macOS, Windows and Linux is also checked with pluginval (44.1 to 192 kHz, without the GUI). They haven't been tested by hand on Windows or Linux.
 
 # Upstream's note
 
@@ -32,13 +30,13 @@ It also approximates the BBD chorus and tremolo effect, albeit less accurately t
 
 ## Plugin downloads
 
-These are upstream's builds and don't include this fork's fixes.
+| | Standard | Legacy ID |
+|---|---|---|
+| macOS (12+) | [VST3](https://github.com/jasonappah/rdpiano/releases/download/latest/RdPiano-standard-macos-VST3.zip) · [AU](https://github.com/jasonappah/rdpiano/releases/download/latest/RdPiano-standard-macos-AU.zip) · [Standalone](https://github.com/jasonappah/rdpiano/releases/download/latest/RdPiano-standard-macos-Standalone.zip) | [VST3](https://github.com/jasonappah/rdpiano/releases/download/latest/RdPiano-legacy-macos-VST3.zip) · [AU](https://github.com/jasonappah/rdpiano/releases/download/latest/RdPiano-legacy-macos-AU.zip) · [Standalone](https://github.com/jasonappah/rdpiano/releases/download/latest/RdPiano-legacy-macos-Standalone.zip) |
+| Windows | [VST3](https://github.com/jasonappah/rdpiano/releases/download/latest/RdPiano-standard-windows-VST3.zip) · [Standalone](https://github.com/jasonappah/rdpiano/releases/download/latest/RdPiano-standard-windows-Standalone.zip) | [VST3](https://github.com/jasonappah/rdpiano/releases/download/latest/RdPiano-legacy-windows-VST3.zip) · [Standalone](https://github.com/jasonappah/rdpiano/releases/download/latest/RdPiano-legacy-windows-Standalone.zip) |
+| Linux | [VST3](https://github.com/jasonappah/rdpiano/releases/download/latest/RdPiano-standard-linux-VST3.zip) · [LV2](https://github.com/jasonappah/rdpiano/releases/download/latest/RdPiano-standard-linux-LV2.zip) · [Standalone](https://github.com/jasonappah/rdpiano/releases/download/latest/RdPiano-standard-linux-Standalone.zip) | [VST3](https://github.com/jasonappah/rdpiano/releases/download/latest/RdPiano-legacy-linux-VST3.zip) · [LV2](https://github.com/jasonappah/rdpiano/releases/download/latest/RdPiano-legacy-linux-LV2.zip) · [Standalone](https://github.com/jasonappah/rdpiano/releases/download/latest/RdPiano-legacy-linux-Standalone.zip) |
 
-- [MacOS AU](https://github.com/giulioz/rdpiano/releases/download/latest/rdpiano_juce.component.macOS.zip)
-- [MacOS VSTi](https://github.com/giulioz/rdpiano/releases/download/latest/rdpiano_juce.vst3.macOS.zip)
-- [MacOS Standalone](https://github.com/giulioz/rdpiano/releases/download/latest/rdpiano_juce.app.macOS.zip)
-- [Windows VSTi](https://github.com/giulioz/rdpiano/releases/download/latest/rdpiano_juce.vst3)
-- [Windows Standalone](https://github.com/giulioz/rdpiano/releases/download/latest/rdpiano_juce.exe)
+Use **Standard**, unless you have projects saved with a release from before 21 May 2025: those only find the **Legacy ID** builds ([why](patches/legacy-compat/README.md)). Both contain a file with the same name, so install one or the other.
 
 **NOTE (Windows)**: If you are having troubles with Windows 10, it's possible you need to install the [Visual C++ 2022 Redistributable](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist?view=msvc-170#latest-microsoft-visual-c-redistributable-version).
 
