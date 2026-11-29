@@ -28,6 +28,8 @@ It does **not** restore the old sound. Old projects get the current ROMs, chorus
 
 ## Building
 
+Prebuilt versions are on the [downloads list](../../README.md#plugin-downloads) under "Legacy ID". To build it yourself:
+
 From the repository root, on a commit that contains the resampling fix ([#1](https://github.com/jasonappah/rdpiano/pull/1)):
 
 ```sh
@@ -48,7 +50,7 @@ VST3 on macOS arm64, in a headless host, against a January 2025 release:
 - State saved by the old plugin loads correctly for all 16 patches.
 - Loudness (K-weighted, single notes at three velocities, chorus on and off) averages the same per patch and is within 1 dB in every case. Chords can still differ: a 4-note Piano 1 chord measured about 2.7 dB louder (RMS).
 
-Not tested: opening a real project in a DAW, AU, LV2, Windows, Linux.
+The VST3 class IDs also match on the Windows and Linux builds, which pass pluginval. Not tested: opening a real project in a DAW, AU, LV2, or anything by hand on Windows and Linux.
 
 ## Maintaining it
 
