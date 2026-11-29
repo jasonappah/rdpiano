@@ -1,4 +1,18 @@
-# IMPORTANT NOTE
+# About this fork
+
+This is a fork of [giulioz/rdpiano](https://github.com/giulioz/rdpiano), all credit for RdPiano goes to Giulio Zausa and its contributors. It exists to keep the plugin usable while upstream, which [no longer takes updates](https://github.com/giulioz/rdpiano/pull/41), moves to Gearmulator.
+
+What's different here:
+
+- **Noise and crackling fixed** ([#1](https://github.com/jasonappah/rdpiano/pull/1)): very loud bursts when loading a project, constant clicks at 88.2 kHz and above, clicks when the host varies its buffer size, and host buffer contents played as audio. Related upstream reports: [#11](https://github.com/giulioz/rdpiano/issues/11), [#31](https://github.com/giulioz/rdpiano/issues/31) and probably [#6](https://github.com/giulioz/rdpiano/issues/6). The loading burst comes from older builds, such as January 2025; later upstream code already avoided it.
+- **Crash fixed**: uninitialised sound chip state could crash the plugin when it was created.
+- **Old projects**: the plugin ID changed upstream in May 2025, so projects from before that don't find newer builds. A [compatibility patch](patches/legacy-compat/README.md) builds this fork with the old ID and matching loudness.
+
+The fixes were tested on macOS (arm64, VST3) in a headless host. They haven't been tested on Windows or Linux.
+
+This fork has no downloads yet: [build it from source](#building). The links under "Plugin downloads" are upstream's builds, **without** these fixes.
+
+# Upstream's note
 
 This project is staying here for archival purposes, since it documents how the original chips work with silicon traces and verilog code.
 
@@ -17,6 +31,8 @@ It also approximates the BBD chorus and tremolo effect, albeit less accurately t
 [![Youtube demo](https://img.youtube.com/vi/7w0uvZ-OZ7U/hqdefault.jpg)](https://www.youtube.com/watch?v=7w0uvZ-OZ7U)
 
 ## Plugin downloads
+
+These are upstream's builds and don't include this fork's fixes.
 
 - [MacOS AU](https://github.com/giulioz/rdpiano/releases/download/latest/rdpiano_juce.component.macOS.zip)
 - [MacOS VSTi](https://github.com/giulioz/rdpiano/releases/download/latest/rdpiano_juce.vst3.macOS.zip)

@@ -1,0 +1,73 @@
+diff --git a/rdpiano_juce/Source/PluginProcessor.cpp b/rdpiano_juce/Source/PluginProcessor.cpp
+index c1fd9a3..f5e3486 100644
+--- a/rdpiano_juce/Source/PluginProcessor.cpp
++++ b/rdpiano_juce/Source/PluginProcessor.cpp
+@@ -74,6 +74,28 @@ const int sampleRates[] = {
+     // MK80
+     20000, 20000, 20000, 32000, 20000, 20000, 32000, 20000};
+ 
++// Compatibility build: output trim (dB, chorus on / chorus off) matching the
++// loudness of the January 2025 release, so sets mixed against it keep their
++// balance. Measured per patch with K-weighting.
++const float legacyTrimDb[16][2] = {
++    {-17.7f, -11.6f},
++    {-14.5f, -8.5f},
++    {-13.3f, -7.2f},
++    {-14.4f, -8.3f},
++    {-19.5f, -13.6f},
++    {-16.5f, -10.5f},
++    {-16.4f, -10.2f},
++    {-18.2f, -12.3f},
++    {-13.0f, -7.1f},
++    {-13.2f, -7.2f},
++    {-13.3f, -7.1f},
++    {-13.0f, -7.0f},
++    {-13.1f, -7.3f},
++    {-13.3f, -7.3f},
++    {-13.1f, -7.1f},
++    {-13.2f, -7.1f},
++};
++
+ const double minSourceSampleRate = 20000;
+ const double maxSourceSampleRate = 32000;
+ 
+@@ -392,6 +414,11 @@ void RdPiano_juceAudioProcessor::processBlock(juce::AudioBuffer<float> &buffer,
+   // The patch (and its sample rate) can't change while we hold the lock
+   bool mode32khz = sourceSampleRate == 32000;
+ 
++  const float trimOn =
++      juce::Decibels::decibelsToGain(legacyTrimDb[currentPatch][0]);
++  const float trimOff =
++      juce::Decibels::decibelsToGain(legacyTrimDb[currentPatch][1]);
++
+   auto renderEmulator = [&](float *left, float *right, int frames) {
+     for (int i = 0; i < frames; i++) {
+       int32_t sample = mcu->generate_next_sample(mode32khz);
+@@ -416,8 +443,9 @@ void RdPiano_juceAudioProcessor::processBlock(juce::AudioBuffer<float> &buffer,
+         spaceD->audioOutR = phaser->audioOutR >> 6;
+       }
+ 
+-      left[i] = spaceD->audioOutL / 65536.0f * *volume;
+-      right[i] = spaceD->audioOutR / 65536.0f * *volume;
++      const float gain = *volume * (*chorusEnabled ? trimOn : trimOff);
++      left[i] = spaceD->audioOutL / 65536.0f * gain;
++      right[i] = spaceD->audioOutR / 65536.0f * gain;
+     }
+   };
+ 
+diff --git a/rdpiano_juce/rdpiano_juce.jucer b/rdpiano_juce/rdpiano_juce.jucer
+index c1c8070..c14df47 100644
+--- a/rdpiano_juce/rdpiano_juce.jucer
++++ b/rdpiano_juce/rdpiano_juce.jucer
+@@ -2,9 +2,9 @@
+ 
+ <JUCERPROJECT id="DSwmeO" name="rdpiano" projectType="audioplug" useAppConfig="0"
+               addUsingNamespaceToJuceHeader="0" jucerFormatVersion="1" pluginCharacteristicsValue="pluginIsSynth,pluginWantsMidiIn"
+-              pluginManufacturerCode="GlZs" pluginCode="RDPN" cppLanguageStandard="20"
++              pluginManufacturerCode="RDPN" pluginCode="RDPN" cppLanguageStandard="20"
+               pluginFormats="buildAU,buildAUv3,buildLV2,buildStandalone,buildVST3"
+-              pluginName="RdPiano" pluginDesc="RdPiano" companyName="Giulio Zausa"
++              pluginName="RdPiano" pluginDesc="RdPiano" companyName="RdPiano"
+               headerPath="../librdpiano/include" lv2Uri="https://www.rdpiano.com/plugins/rdpiano">
+   <MAINGROUP id="U4zWTk" name="rdpiano">
+     <GROUP id="{2A963864-0088-F09D-D718-9519C340ABCB}" name="ui">
